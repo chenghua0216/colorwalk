@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Color Walk - 九宮格視覺記錄</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* 確保九宮格在不同螢幕上都能保持正方形 */
+        .grid-container {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 10px;
+            width: 100%;
+            max-width: 500px;
+            margin: 0 auto;
+            background-color: #fff;
+            padding: 10px;
+            border-radius: 12px;
+        }
+        .grid-item {
+            position: relative;
+            width: 100%;
+            padding-bottom: 100%; /* 1:1 Aspect Ratio */
+            background-color: #f3f4f6;
+            border-radius: 6px;
+            overflow: hidden;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        .grid-item:hover {
+            background-color: #e5e7eb;
+        }
+        .grid-item img {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            z-index: 10;
+        }
+        .upload-placeholder {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: #9ca3af;
+            text-align: center;
+            pointer-events: none;
+            width: 100%;
+        }
+        .hidden-input {
+            display: none;
+        }
+        /* 輸出模態視窗 */
+        #output-modal {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.85);
+            z-index: 100;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen font-sans text-gray-800 pt-10">
+
+    <main class="container mx-auto px-4 max-w-2xl text-center">
+        <div class="mb-6">
+            <!-- 標題改為 Color Walk -->
+            <h2 class="text-3xl font-bold mb-2 text-gray-900">Color Walk</h2>
+            <p class="text-gray-500 text-sm">點擊相機上傳照片。完成後點擊「完成並輸出」即可儲存全圖。</p>
+        </div>
+
+        <!-- 九宮格區域 -->
+        <div id="grid-wrapper" class="bg-white shadow-xl rounded-2xl p-2 mb-8 inline-block w-full max-w-[520px]">
+            <div id="grid" class="grid-container">
+                <!-- 產生 9 個格子 -->
+                <script>
+                    for (let i = 0; i < 9; i++) {
+                        document.write(`
+                            <div class="grid-item border border-gray-100" onclick="triggerUpload(${i})">
+                                <div id="placeholder-${i}" class="upload-placeholder">
+                                    <svg class="w-8 h-8 mx-auto" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"></path>
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"></path>
+                                    </svg>
+                                </div>
+                                <img id="img-${i}" class="hidden" alt="Color Walk Image ${i+1}">
+                                <input type="file" id="input-${i}" class="hidden-input" accept="image/*" onchange="handleImage(event, ${i})">
+                            </div>
+                        `);
+                    }
+                </script>
+            </div>
+        </div>
+
+        <div class="flex flex-col gap-4 items-center">
+            <button onclick="exportCollage()" class="w-full max-w-xs bg-amber-600 text-white font-bold py-3 px-8 rounded-full shadow-lg hover:bg-amber-700 active:scale-95 transition-all">
+                完成並輸出
+            </button>
+            <button onclick="resetAll()" class="text-gray-400 text-sm hover:text-gray-600 transition">
+                清除全部重來
+            </button>
+        </div>
+        
+        <div id="toast" class="fixed bottom-10 left-1/2 -translate-x-1/2 opacity-0 transition-opacity duration-300 bg-gray-800 text-white px-6 py-2 rounded-full text-sm z-50 pointer-events-none">
+            提示訊息
+        </div>
+    </main>
+
+    <!-- 輸出預覽模態視窗 -->
+    <div id="output-modal">
+        <div class="text-white mb-4 text-center">
+            <p class="text-lg font-bold">輸出成功！</p>
+            <p class="text-sm opacity-80">長按下方圖片即可儲存至相簿</p>
+        </div>
+        <div id="result-container" class="max-w-full max-h-[70vh] shadow-2xl rounded-lg overflow-hidden border-4 border-white">
+            <img id="final-image" class="max-w-full max-h-full block" alt="Final Collage">
+        </div>
+        <button onclick="closeModal()" class="mt-8 px-8 py-2 bg-white text-gray-900 rounded-full font-bold shadow-md">
+            返回編輯
+        </button>
+    </div>
+
+    <footer class="mt-12 py-8 text-center text-gray-400 text-xs">
+        &copy; 2024 Color Walk Tool. Designed for Visual Storytelling.
+    </footer>
+
+    <script>
+        function triggerUpload(index) {
+            document.getElementById(`input-${index}`).click();
+        }
+
+        function handleImage(event, index) {
+            const file = event.target.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    const img = document.getElementById(`img-${index}`);
+                    const placeholder = document.getElementById(`placeholder-${index}`);
+                    
+                    img.src = e.target.result;
+                    img.classList.remove('hidden');
+                    placeholder.classList.add('hidden');
+                };
+                reader.readAsDataURL(file);
+            }
+        }
+
+        function resetAll() {
+            if(!confirm("確定要清除所有圖片嗎？")) return;
+            for (let i = 0; i < 9; i++) {
+                const img = document.getElementById(`img-${i}`);
+                const placeholder = document.getElementById(`placeholder-${i}`);
+                const input = document.getElementById(`input-${i}`);
+                
+                img.src = "";
+                img.classList.add('hidden');
+                placeholder.classList.remove('hidden');
+                input.value = "";
+            }
+        }
+
+        async function exportCollage() {
+            const canvas = document.createElement('canvas');
+            const ctx = canvas.getContext('2d');
+            
+            const size = 1200;
+            const padding = 30; 
+            const gap = 20;     
+            const cellSize = (size - (padding * 2) - (gap * 2)) / 3;
+            
+            canvas.width = size;
+            canvas.height = size;
+            
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, size, size);
+            
+            let hasImage = false;
+            
+            for (let i = 0; i < 9; i++) {
+                const imgElement = document.getElementById(`img-${i}`);
+                const col = i % 3;
+                const row = Math.floor(i / 3);
+                
+                const dx = padding + col * (cellSize + gap);
+                const dy = padding + row * (cellSize + gap);
+                
+                if (imgElement.src && !imgElement.classList.contains('hidden')) {
+                    hasImage = true;
+                    await drawImageCover(ctx, imgElement, dx, dy, cellSize, cellSize);
+                } else {
+                    ctx.fillStyle = '#f3f4f6';
+                    ctx.beginPath();
+                    if (ctx.roundRect) {
+                        ctx.roundRect(dx, dy, cellSize, cellSize, 10);
+                    } else {
+                        ctx.rect(dx, dy, cellSize, cellSize);
+                    }
+                    ctx.fill();
+                }
+            }
+            
+            if (!hasImage) {
+                showToast("請先上傳至少一張圖片");
+                return;
+            }
+            
+            const dataUrl = canvas.toDataURL('image/png');
+            const finalImg = document.getElementById('final-image');
+            finalImg.src = dataUrl;
+            
+            document.getElementById('output-modal').style.display = 'flex';
+        }
+
+        function drawImageCover(ctx, img, x, y, w, h) {
+            return new Promise((resolve) => {
+                const image = new Image();
+                image.onload = () => {
+                    const imgRatio = image.width / image.height;
+                    const targetRatio = w / h;
+                    let sx, sy, sWidth, sHeight;
+
+                    if (imgRatio > targetRatio) {
+                        sHeight = image.height;
+                        sWidth = image.height * targetRatio;
+                        sx = (image.width - sWidth) / 2;
+                        sy = 0;
+                    } else {
+                        sWidth = image.width;
+                        sHeight = image.width / targetRatio;
+                        sx = 0;
+                        sy = (image.height - sHeight) / 2;
+                    }
+                    
+                    ctx.save();
+                    if (ctx.roundRect) {
+                        ctx.beginPath();
+                        ctx.roundRect(x, y, w, h, 10);
+                        ctx.clip();
+                    }
+                    ctx.drawImage(image, sx, sy, sWidth, sHeight, x, y, w, h);
+                    ctx.restore();
+                    resolve();
+                };
+                image.src = img.src;
+            });
+        }
+
+        function closeModal() {
+            document.getElementById('output-modal').style.display = 'none';
+        }
+
+        function showToast(msg) {
+            const toast = document.getElementById('toast');
+            toast.innerText = msg;
+            toast.style.opacity = '1';
+            setTimeout(() => {
+                toast.style.opacity = '0';
+            }, 2500);
+        }
+    </script>
+</body>
+</html>
